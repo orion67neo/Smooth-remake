@@ -223,17 +223,12 @@ fn rows(l: &mut List, p: Page) {
                 picks!(cfg.look.glass, look.glass; tr("Live") => Glass::Live, tr("Wallpaper") => Glass::Wallpaper, tr("Solid") => Glass::Solid),
             );
             l.button(tr("Image background"), if cfg.look.image.is_empty() { tr("Uses the Windows desktop wallpaper") } else { &cfg.look.image }, tr("Choose…"), Act::WallpaperImage);
-            if let Some(q) = l.row(tr("Image preview"), tr("The frame below shows the selected crop area"), 0.0) {
-                if let Some(preview) = &st.image_preview {
-                    l.ui.p.image(preview, rect(q.x, q.y, q.w, q.h), 12.0, 1.0);
-                    let crop_w = q.w * (1.0 / cfg.look.image_zoom).min(1.0);
-                    let crop_h = q.h * (1.0 / cfg.look.image_zoom).min(1.0);
-                    let crop = rect(q.x + (q.w - crop_w) * cfg.look.image_x, q.y + (q.h - crop_h) * cfg.look.image_y, crop_w, crop_h);
-                    l.ui.p.stroke(crop, 10.0, 2.0, l.ui.c.accent);
-                }
-            }
             if !cfg.look.image.is_empty() {
-                l.note(tr("The image is cropped to fill the screen. Adjust the focus below to choose which area remains visible."));
+                if let Some(q) = l.row(tr("Image preview"), tr("Zoom in to adjust both axes"), 100.0) {
+                    if let Some(preview) = &st.wallpaper {
+                        l.ui.p.image(preview, rect(q.right() - 80.0, q.cy() - 22.5, 80.0, 45.0), 6.0, 1.0);
+                    }
+                }
                 if let Some(q) = l.row(tr("Horizontal focus"), tr("Left to right"), 220.0) {
                     let r = rect(q.right() - 220.0, q.cy() - 15.0, 220.0, 30.0);
                     l.ui.slider(r, cfg.look.image_x, None, tr("Horizontal focus"), Slide::ImageX);

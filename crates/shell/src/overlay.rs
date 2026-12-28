@@ -257,7 +257,14 @@ impl Overlay {
         self.point(sx - self.m.x, sy - self.m.y)
     }
 
-    /// Glass made of a blurred picture of the wallpaper; `None` for live blur or a plain colour.
+    /// Keep the brush and all visuals attached while the animation advances.
+    pub fn repaint_wall(&self, b: &Bitmap) -> Result<()> {
+        if let Some(layer) = &self.wall {
+            layer.paint(b.w as f32, b.h as f32, 1.0, |p| p.image(b, p.area(), 0.0, 1.0))?;
+        }
+        Ok(())
+    }
+
     pub fn restyle(&mut self, st: &State, motion: Motion, solid: bool, wall: Option<&Rc<Bitmap>>) -> Result<()> {
         let backdrop = match wall {
             _ if solid => Backdrop::Solid,

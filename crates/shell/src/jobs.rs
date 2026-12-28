@@ -64,8 +64,8 @@ pub enum Msg {
     /// The threads of T3 Code, if they could be read.
     Agents(Option<Vec<Agent>>),
     /// A small picture of the desktop, its colour, and blurred ones for glass, by screen.
-    Wallpaper(Pixels, Option<Color>, Vec<(isize, Pixels)>),
-    WallpaperFrame(Pixels),
+    Wallpaper(u64, Pixels, Option<Color>, Vec<(isize, Pixels)>),
+    WallpaperFrame(u64, Vec<(isize, Pixels)>, Arc<AtomicBool>),
     Wallpapers(Vec<String>),
     WallpaperPicked(Option<String>),
     ChosenIcon(String, String),
@@ -514,44 +514,67 @@ fn codex(root: PathBuf, since: Option<i64>) -> Option<Plan> {
 
 static WALLPAPER_GENERATION: AtomicU64 = AtomicU64::new(0);
 
-/// `screens`: the ones that need a blurred picture, as id, x, y, width, height.
+pub fn current_wallpaper(generation: u64) -> bool {
+    WALLPAPER_GENERATION.load(SeqCst) == generation
+}
+
 pub fn wallpaper(link: &Link, main: (i32, i32), screens: Vec<(isize, i32, i32, i32, i32)>, image: String, focus: (f32, f32, f32)) {
     let generation = WALLPAPER_GENERATION.fetch_add(1, SeqCst) + 1;
     let link = link.clone();
     thread("wallpaper", move || {
-        let animated = std::path::Path::new(&image).extension().is_some_and(|e| e.eq_ignore_ascii_case("gif"));
-        if animated {
-            if let Ok(frames) = os::image::load_frames(&image, 640) {
-                loop {
-                    if WALLPAPER_GENERATION.load(SeqCst) != generation {
-                        return;
-                    }
-                    for frame in &frames {
-                        if WALLPAPER_GENERATION.load(SeqCst) != generation {
-                            return;
-                        }
-                        link.send(Msg::WallpaperFrame(frame.clone()));
-                        std::thread::sleep(Duration::from_millis(100));
-                    }
-                }
-            }
+        let current = || current_wallpaper(generation);
+        // Coalesce slider events before decoding.
+        if !image.is_empty() {
+            std::thread::sleep(Duration::from_millis(40));
         }
-        let picture = if !image.is_empty() && std::path::Path::new(&image).is_file() {
-            os::wallpaper::Picture::File(image)
-        } else {
-            os::wallpaper::current(main.0, main.1)
+        if !current() {
+            return;
+        }
+        let animated = std::path::Path::new(&image).extension().is_some_and(|e| e.eq_ignore_ascii_case("gif"));
+        let frames = if animated { os::image::load_frames(&image, 640, current) } else { None };
+        if !current() {
+            return;
+        }
+        let picture = if !image.is_empty() && std::path::Path::new(&image).is_file() { os::wallpaper::Picture::File(image) } else { os::wallpaper::current(main.0, main.1) };
+        let crop = |frame: Option<&Pixels>, w, h| match frame {
+            Some(p) => os::wallpaper::crop_pixels(p, w, h, focus.0, focus.1, focus.2),
+            None => os::wallpaper::pixels_focused(&picture, w, h, focus.0, focus.1, focus.2),
         };
-        let small = os::wallpaper::pixels_focused(&picture, 320, 180, focus.0, focus.1, focus.2);
+        let blur = |frame: Option<&Pixels>| {
+            screens
+                .iter()
+                .map(|&(id, _, _, w, h)| {
+                    let mut p = crop(frame, (w / 8).max(1) as u32, (h / 8).max(1) as u32);
+                    p.blur(9);
+                    (id, p)
+                })
+                .collect()
+        };
+        let first = frames.as_ref().map(|v| &v[0].0);
+        let small = crop(first, 320, 180);
         let accent = smooth_core::color::accent(&small.rgba());
-        let blurred = screens
-            .into_iter()
-            .map(|(id, _, _, w, h)| {
-                let mut p = os::wallpaper::pixels_focused(&picture, (w / 8).max(1) as u32, (h / 8).max(1) as u32, focus.0, focus.1, focus.2);
-                p.blur(9);
-                (id, p)
-            })
-            .collect();
-        link.send(Msg::Wallpaper(small, accent, blurred));
+        link.send(Msg::Wallpaper(generation, small, accent, blur(first)));
+        let Some(frames) = frames.filter(|v| v.len() > 1 && !screens.is_empty()) else { return };
+        let pending = Arc::new(AtomicBool::new(false));
+        // A long frame delay must not retain a cancelled animation for minutes.
+        let wait = |mut duration: Duration| {
+            while current() && !duration.is_zero() {
+                let step = duration.min(Duration::from_millis(100));
+                std::thread::sleep(step);
+                duration -= step;
+            }
+        };
+        wait(Duration::from_millis(frames[0].1));
+        for (frame, delay) in frames.iter().cycle().skip(1) {
+            if !current() {
+                return;
+            }
+            let start = Instant::now();
+            if !pending.swap(true, SeqCst) {
+                link.send(Msg::WallpaperFrame(generation, blur(Some(frame)), pending.clone()));
+            }
+            wait(Duration::from_millis(*delay).saturating_sub(start.elapsed()));
+        }
     });
 }
 

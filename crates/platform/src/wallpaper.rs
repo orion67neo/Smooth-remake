@@ -53,25 +53,18 @@ pub fn current(x: i32, y: i32) -> Picture {
 
 /// The desktop at `w`×`h`, cropped the way Windows fills the screen.
 pub fn crop_pixels(i: &Pixels, w: u32, h: u32, fx: f32, fy: f32, zoom: f32) -> Pixels {
-    let zoom = zoom.max(1.0);
-    let fit = (w as f32 / i.w as f32).min(h as f32 / i.h as f32);
-    let scale = if zoom <= 1.001 { fit } else { (w as f32 / i.w as f32).max(h as f32 / i.h as f32) * zoom };
-    let (sw, sh) = ((w as f32 / scale).min(i.w as f32) as u32, (h as f32 / scale).min(i.h as f32) as u32);
-    let max_x = i.w.saturating_sub(sw);
-    let max_y = i.h.saturating_sub(sh);
-    let (x, y) = ((max_x as f32 * fx.clamp(0.0, 1.0)) as u32, (max_y as f32 * fy.clamp(0.0, 1.0)) as u32);
-    let dw = (sw as f32 * scale) as u32;
-    let dh = (sh as f32 * scale) as u32;
-    let dx = (w.saturating_sub(dw)) / 2;
-    let dy = (h.saturating_sub(dh)) / 2;
-    let mut out = vec![0u8; (w * h * 4) as usize];
-    for r in 0..dh.min(h) {
-        let sy = (y + (r as f32 / scale) as u32).min(i.h - 1);
-        for c in 0..dw.min(w) {
-            let sx = (x + (c as f32 / scale) as u32).min(i.w - 1);
-            let at = ((sy * i.w + sx) * 4) as usize;
-            let to = (((r + dy) * w + c + dx) * 4) as usize;
-            out[to..to + 4].copy_from_slice(&i.bgra[at..at + 4]);
+    let scale = (w as f32 / i.w as f32).max(h as f32 / i.h as f32) * zoom.clamp(1.0, 3.0);
+    let axis = |src: u32, dst: u32, focus: f32| {
+        let offset = (src as f32 - dst as f32 / scale).max(0.0) * focus.clamp(0.0, 1.0);
+        move |n: u32| ((offset + (n as f32 + 0.5) / scale) as u32).min(src - 1)
+    };
+    let x = axis(i.w, w, fx);
+    let y = axis(i.h, h, fy);
+    let mut out = Vec::with_capacity((w * h * 4) as usize);
+    for r in 0..h {
+        for c in 0..w {
+            let at = ((y(r) * i.w + x(c)) * 4) as usize;
+            out.extend_from_slice(&i.bgra[at..at + 4]);
         }
     }
     Pixels { w, h, bgra: out }
@@ -127,4 +120,13 @@ pub fn choices(max: usize) -> Vec<String> {
     }
     out.truncate(max);
     out
+}
+
+#[test]
+fn focus_reaches_edges_without_empty_pixels() {
+    let p = Pixels { w: 4, h: 2, bgra: (0..8).flat_map(|v| [v, 0, 0, 255]).collect() };
+    assert_eq!(crop_pixels(&p, 2, 2, 0., 0., 1.).bgra[0], 0);
+    assert_eq!(crop_pixels(&p, 2, 2, 1., 0., 1.).bgra[0], 2);
+    let corner = crop_pixels(&p, 3, 3, 1., 1., 2.);
+    assert!(corner.bgra.chunks_exact(4).all(|px| px == [7, 0, 0, 255]));
 }

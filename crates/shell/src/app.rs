@@ -1147,7 +1147,10 @@ impl App {
                     self.agents(now);
                 }
             }
-            Msg::Wallpaper(small, accent, blurred) => {
+            Msg::Wallpaper(generation, small, accent, blurred) => {
+                if !jobs::current_wallpaper(generation) {
+                    return;
+                }
                 st.wallpaper = Some(Bitmap::new(small.w, small.h, small.bgra));
                 self.walls = blurred.into_iter().map(|(id, p)| (id, Bitmap::new(p.w, p.h, p.bgra))).collect();
                 let accent = accent.unwrap_or(smooth_core::color::rgb(0x7aa2f7));
@@ -1159,19 +1162,19 @@ impl App {
                 }
                 self.dirty |= topic::WALL;
             }
-            Msg::WallpaperFrame(frame) => {
-                st.wallpaper = Some(Bitmap::new(frame.w, frame.h, frame.bgra.clone()));
-                self.walls = self
-                    .screens
-                    .iter()
-                    .map(|s| {
-                        let mut p = frame.shrink((s.m.w / 8).max(1) as u32, (s.m.h / 8).max(1) as u32);
-                        p.blur(9);
-                        (s.m.id, Bitmap::new(p.w, p.h, p.bgra))
-                    })
-                    .collect();
-                self.restyle();
-                self.dirty |= topic::WALL;
+            Msg::WallpaperFrame(generation, frames, pending) => {
+                pending.store(false, std::sync::atomic::Ordering::SeqCst);
+                if !jobs::current_wallpaper(generation) || self.solid() {
+                    return;
+                }
+                for (id, p) in frames {
+                    if let Some(screen) = self.screens.iter().find(|s| s.m.id == id) {
+                        let bitmap = Bitmap::new(p.w, p.h, p.bgra);
+                        if screen.repaint_wall(&bitmap).is_ok() {
+                            self.walls.insert(id, bitmap);
+                        }
+                    }
+                }
             }
             Msg::Wallpapers(v) => {
                 st.wallpapers = v;
@@ -1179,10 +1182,11 @@ impl App {
             }
             Msg::WallpaperPicked(Some(path)) => {
                 if os::image::load(&path, 2048).is_ok() {
-                    self.set(move |c| c.look.image = path);
-                    self.st.image_preview = os::image::load(&self.st.cfg.look.image, 900).ok().map(|p| Bitmap::new(p.w, p.h, p.bgra));
-                    self.wallpaper();
-                    self.restyle();
+                    if self.st.cfg.look.image == path {
+                        self.wallpaper();
+                    } else {
+                        self.set(move |c| c.look.image = path);
+                    }
                 } else {
                     self.say(tr("That did not work"), "The selected file could not be decoded as an image.");
                 }
@@ -2144,10 +2148,17 @@ impl App {
                 self.gfx.shared.set_family(&now.look.font);
             }
             self.look();
-            if was.look.glass != now.look.glass || was.look.image != now.look.image || was.look.image_x != now.look.image_x || was.look.image_y != now.look.image_y || was.look.image_zoom != now.look.image_zoom {
+            if was.look.glass != now.look.glass
+                || was.look.image != now.look.image
+                || was.look.image_x != now.look.image_x
+                || was.look.image_y != now.look.image_y
+                || was.look.image_zoom != now.look.image_zoom
+            {
                 self.wallpaper();
             }
-            self.after(Tick::Restyle, 25);
+            if was.look.glass != now.look.glass || now.look.image.is_empty() || (was.look.image_x, was.look.image_y, was.look.image_zoom) == (now.look.image_x, now.look.image_y, now.look.image_zoom) {
+                self.after(Tick::Restyle, 25);
+            }
         }
         if was.general.size != now.general.size || was.bar.edge != now.bar.edge || was.bar.all_screens != now.bar.all_screens {
             let open = self.shown.panel.clone();

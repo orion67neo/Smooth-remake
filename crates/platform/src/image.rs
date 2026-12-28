@@ -116,16 +116,54 @@ pub fn load(path: &str, max: u32) -> Result<Pixels> {
         copy_out(&f, &fr.cast()?, max)
     }
 }
-pub fn load_frames(path: &str, max: u32) -> Result<Vec<Pixels>> {
-    unsafe {
-        let f = wic()?;
-        let d = f.CreateDecoderFromFilename(&HSTRING::from(path), None, GENERIC_READ, WICDecodeMetadataCacheOnDemand)?;
-        let mut frames = Vec::new();
-        for i in 0..d.GetFrameCount()?.min(240) {
-            frames.push(copy_out(&f, &d.GetFrame(i)?.cast()?, max)?);
-        }
-        if frames.is_empty() { Err(Error::from(E_FAIL)) } else { Ok(frames) }
+pub fn load_frames(path: &str, max: u32, current: impl Fn() -> bool) -> Option<Vec<(Pixels, u64)>> {
+    use gif::{ColorOutput, DecodeOptions, DisposalMethod};
+    let mut opts = DecodeOptions::new();
+    opts.set_color_output(ColorOutput::RGBA);
+    opts.check_frame_consistency(true);
+    let mut decoder = opts.read_info(std::io::BufReader::new(std::fs::File::open(path).ok()?)).ok()?;
+    let (w, h) = (decoder.width() as u32, decoder.height() as u32);
+    if w == 0 || h == 0 || w * h > 16_777_216 {
+        return None;
     }
+    let mut canvas = Pixels { w, h, bgra: vec![0; (w * h * 4) as usize] };
+    let ratio = (max as f32 / w.max(h) as f32).min(1.0);
+    let mut frames = Vec::new();
+    let mut bytes = 0;
+    while current() {
+        let Some(frame) = decoder.read_next_frame().ok()? else { break };
+        // GIF frames may contain only the changed rectangle. Dispose it only after taking the snapshot.
+        let previous = (frame.dispose == DisposalMethod::Previous).then(|| canvas.clone());
+        let width = frame.width as usize * 4;
+        if width == 0 || frame.height == 0 {
+            return None;
+        }
+        let rows = |y: usize| ((frame.top as usize + y) * w as usize + frame.left as usize) * 4;
+        for (y, row) in frame.buffer.chunks_exact(width).enumerate() {
+            let at = rows(y);
+            for (src, dst) in row.chunks_exact(4).zip(canvas.bgra[at..at + width].chunks_exact_mut(4)) {
+                if src[3] != 0 {
+                    dst.copy_from_slice(&[src[2], src[1], src[0], 255]);
+                }
+            }
+        }
+        let picture = canvas.shrink((w as f32 * ratio).round() as u32, (h as f32 * ratio).round() as u32);
+        bytes += picture.bgra.len();
+        if bytes > 128 * 1024 * 1024 || frames.len() >= 240 {
+            frames.truncate(1);
+            break;
+        }
+        frames.push((picture, if frame.delay < 2 { 100 } else { u64::from(frame.delay) * 10 }));
+        if let Some(saved) = previous {
+            canvas = saved;
+        } else if frame.dispose == DisposalMethod::Background {
+            for y in 0..frame.height as usize {
+                let at = rows(y);
+                canvas.bgra[at..at + width].fill(0);
+            }
+        }
+    }
+    (!frames.is_empty()).then_some(frames)
 }
 pub fn decode(bytes: &[u8], max: u32) -> Result<Pixels> {
     unsafe {
@@ -263,4 +301,22 @@ mod tests {
         assert!(p.bgra.iter().all(|v| *v == 100));
         assert_eq!(p.shrink(4, 4).bgra, vec![100; 64]);
     }
+}
+
+#[test]
+fn gif_composes_partial_frames() {
+    use gif::{DisposalMethod, Encoder, Frame};
+    let path = std::env::temp_dir().join(format!("smooth-test-{}.gif", std::process::id()));
+    {
+        let mut enc = Encoder::new(std::fs::File::create(&path).unwrap(), 2, 1, &[255, 0, 0, 0, 255, 0]).unwrap();
+        for (left, pixels, dispose) in [(0, vec![0, 0], DisposalMethod::Keep), (1, vec![1], DisposalMethod::Previous), (0, vec![1], DisposalMethod::Background), (1, vec![1], DisposalMethod::Keep)] {
+            enc.write_frame(&Frame { left, width: pixels.len() as u16, height: 1, buffer: pixels.into(), dispose, delay: 6, ..Default::default() }).unwrap();
+        }
+    }
+    let frames = load_frames(path.to_str().unwrap(), 640, || true).unwrap();
+    std::fs::remove_file(path).unwrap();
+    assert_eq!(frames[1].1, 60);
+    assert_eq!(frames[1].0.bgra, [0, 0, 255, 255, 0, 255, 0, 255]);
+    assert_eq!(frames[2].0.bgra, [0, 255, 0, 255, 0, 0, 255, 255]);
+    assert_eq!(frames[3].0.bgra, [0, 0, 0, 0, 0, 255, 0, 255]);
 }
