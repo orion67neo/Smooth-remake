@@ -1170,6 +1170,7 @@ impl App {
             Msg::WallpaperPicked(Some(path)) => {
                 if os::image::load(&path, 2048).is_ok() {
                     self.set(move |c| c.look.image = path);
+                    self.st.image_preview = os::image::load(&self.st.cfg.look.image, 900).ok().map(|p| Bitmap::new(p.w, p.h, p.bgra));
                     self.wallpaper();
                     self.restyle();
                 } else {
@@ -2133,7 +2134,7 @@ impl App {
                 self.gfx.shared.set_family(&now.look.font);
             }
             self.look();
-            if was.look.glass != now.look.glass || was.look.image != now.look.image {
+            if was.look.glass != now.look.glass || was.look.image != now.look.image || was.look.image_x != now.look.image_x || was.look.image_y != now.look.image_y || was.look.image_zoom != now.look.image_zoom {
                 self.wallpaper();
             }
             self.after(Tick::Restyle, 25);
