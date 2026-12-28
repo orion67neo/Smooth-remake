@@ -52,6 +52,31 @@ pub fn current(x: i32, y: i32) -> Picture {
 }
 
 /// The desktop at `w`×`h`, cropped the way Windows fills the screen.
+pub fn crop_pixels(i: &Pixels, w: u32, h: u32, fx: f32, fy: f32, zoom: f32) -> Pixels {
+    let zoom = zoom.max(1.0);
+    let fit = (w as f32 / i.w as f32).min(h as f32 / i.h as f32);
+    let scale = if zoom <= 1.001 { fit } else { (w as f32 / i.w as f32).max(h as f32 / i.h as f32) * zoom };
+    let (sw, sh) = ((w as f32 / scale).min(i.w as f32) as u32, (h as f32 / scale).min(i.h as f32) as u32);
+    let max_x = i.w.saturating_sub(sw);
+    let max_y = i.h.saturating_sub(sh);
+    let (x, y) = ((max_x as f32 * fx.clamp(0.0, 1.0)) as u32, (max_y as f32 * fy.clamp(0.0, 1.0)) as u32);
+    let dw = (sw as f32 * scale) as u32;
+    let dh = (sh as f32 * scale) as u32;
+    let dx = (w.saturating_sub(dw)) / 2;
+    let dy = (h.saturating_sub(dh)) / 2;
+    let mut out = vec![0u8; (w * h * 4) as usize];
+    for r in 0..dh.min(h) {
+        let sy = (y + (r as f32 / scale) as u32).min(i.h - 1);
+        for c in 0..dw.min(w) {
+            let sx = (x + (c as f32 / scale) as u32).min(i.w - 1);
+            let at = ((sy * i.w + sx) * 4) as usize;
+            let to = (((r + dy) * w + c + dx) * 4) as usize;
+            out[to..to + 4].copy_from_slice(&i.bgra[at..at + 4]);
+        }
+    }
+    Pixels { w, h, bgra: out }
+}
+
 pub fn pixels(p: &Picture, w: u32, h: u32) -> Pixels {
     pixels_focused(p, w, h, 0.5, 0.5, 1.0)
 }
@@ -60,27 +85,10 @@ pub fn pixels_focused(p: &Picture, w: u32, h: u32, fx: f32, fy: f32, zoom: f32) 
     match p {
         Picture::Colour(r, g, b) => plain(*r, *g, *b),
         Picture::File(f) => match image::load(f, w.max(h) * 2) {
-            Ok(i) => crop(&i, w, h, fx, fy, zoom),
+            Ok(i) => crop_pixels(&i, w, h, fx, fy, zoom),
             Err(_) => plain(20, 22, 30),
         },
     }
-}
-fn crop(i: &Pixels, w: u32, h: u32, fx: f32, fy: f32, zoom: f32) -> Pixels {
-    let k = (w as f32 / i.w as f32).max(h as f32 / i.h as f32) * zoom.max(1.0);
-    let (sw, sh) = ((w as f32 / k) as u32, (h as f32 / k) as u32);
-    let max_x = i.w.saturating_sub(sw.min(i.w));
-    let max_y = i.h.saturating_sub(sh.min(i.h));
-    let (x, y) = ((max_x as f32 * fx.clamp(0.0, 1.0)) as u32, (max_y as f32 * fy.clamp(0.0, 1.0)) as u32);
-    let mut out = Vec::with_capacity((w * h * 4) as usize);
-    for r in 0..h {
-        let sy = (y + (r as f32 / k) as u32).min(i.h - 1);
-        for c in 0..w {
-            let sx = (x + (c as f32 / k) as u32).min(i.w - 1);
-            let at = ((sy * i.w + sx) * 4) as usize;
-            out.extend_from_slice(&i.bgra[at..at + 4]);
-        }
-    }
-    Pixels { w, h, bgra: out }
 }
 
 pub fn set(path: &str) -> bool {

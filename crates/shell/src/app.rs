@@ -1160,7 +1160,17 @@ impl App {
                 self.dirty |= topic::WALL;
             }
             Msg::WallpaperFrame(frame) => {
-                st.wallpaper = Some(Bitmap::new(frame.w, frame.h, frame.bgra));
+                st.wallpaper = Some(Bitmap::new(frame.w, frame.h, frame.bgra.clone()));
+                self.walls = self
+                    .screens
+                    .iter()
+                    .map(|s| {
+                        let mut p = frame.shrink((s.m.w / 8).max(1) as u32, (s.m.h / 8).max(1) as u32);
+                        p.blur(9);
+                        (s.m.id, Bitmap::new(p.w, p.h, p.bgra))
+                    })
+                    .collect();
+                self.restyle();
                 self.dirty |= topic::WALL;
             }
             Msg::Wallpapers(v) => {
@@ -1219,7 +1229,7 @@ impl App {
         !self.st.look.transparency || self.st.cfg.look.glass == Glass::Solid
     }
     fn wallpaper_glass(&self) -> bool {
-        self.st.cfg.look.glass == Glass::Wallpaper || (self.st.cfg.look.glass == Glass::Live && !util::win11())
+        !self.st.cfg.look.image.is_empty() || self.st.cfg.look.glass == Glass::Wallpaper || (self.st.cfg.look.glass == Glass::Live && !util::win11())
     }
     pub fn restyle(&mut self) {
         let solid = self.solid();
