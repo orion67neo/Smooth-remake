@@ -838,7 +838,7 @@ impl App {
             self.activated();
             for s in &self.screens {
                 // A tray app's own popup must be free to appear over Quick settings.
-                if !self.tray_menu.as_ref().is_some_and(|menu| menu.input == s.input) {
+                if self.tray_menu.as_ref().is_none_or(|menu| menu.input != s.input) {
                     s.raise();
                 }
             }

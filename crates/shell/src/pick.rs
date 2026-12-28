@@ -23,7 +23,8 @@ pub fn file() -> Option<String> {
         d.SetFileTypes(&[
             COMDLG_FILTERSPEC { pszName: PCWSTR(picture.as_ptr()), pszSpec: w!("*.png;*.ico;*.jpg;*.jpeg;*.webp;*.bmp;*.jxl;*.gif;*.apng") },
             COMDLG_FILTERSPEC { pszName: PCWSTR(all.as_ptr()), pszSpec: w!("*.*") },
-        ]).ok()?;
+        ])
+        .ok()?;
         d.Show(None).ok()?;
         d.GetResult().ok()?.GetDisplayName(SIGDN_FILESYSPATH).ok().map(smooth_platform::util::take)
     }
