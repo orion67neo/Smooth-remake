@@ -515,7 +515,7 @@ fn codex(root: PathBuf, since: Option<i64>) -> Option<Plan> {
 static WALLPAPER_GENERATION: AtomicU64 = AtomicU64::new(0);
 
 /// `screens`: the ones that need a blurred picture, as id, x, y, width, height.
-pub fn wallpaper(link: &Link, main: (i32, i32), screens: Vec<(isize, i32, i32, i32, i32)>, image: String) {
+pub fn wallpaper(link: &Link, main: (i32, i32), screens: Vec<(isize, i32, i32, i32, i32)>, image: String, focus: (f32, f32, f32)) {
     let generation = WALLPAPER_GENERATION.fetch_add(1, SeqCst) + 1;
     let link = link.clone();
     thread("wallpaper", move || {
@@ -541,12 +541,12 @@ pub fn wallpaper(link: &Link, main: (i32, i32), screens: Vec<(isize, i32, i32, i
         } else {
             os::wallpaper::current(main.0, main.1)
         };
-        let small = os::wallpaper::pixels(&picture, 320, 180);
+        let small = os::wallpaper::pixels_focused(&picture, 320, 180, focus.0, focus.1, focus.2);
         let accent = smooth_core::color::accent(&small.rgba());
         let blurred = screens
             .into_iter()
             .map(|(id, _, _, w, h)| {
-                let mut p = os::wallpaper::pixels(&picture, (w / 8).max(1) as u32, (h / 8).max(1) as u32);
+                let mut p = os::wallpaper::pixels_focused(&picture, (w / 8).max(1) as u32, (h / 8).max(1) as u32, focus.0, focus.1, focus.2);
                 p.blur(9);
                 (id, p)
             })

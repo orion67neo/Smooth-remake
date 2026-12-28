@@ -18,8 +18,12 @@ pub fn file() -> Option<String> {
         CoUninitialize();
         let _ = CoInitializeEx(None, COINIT_APARTMENTTHREADED);
         let d: IFileOpenDialog = CoCreateInstance(&FileOpenDialog, None, CLSCTX_ALL).ok()?;
-        let name = HSTRING::from(tr("Picture"));
-        d.SetFileTypes(&[COMDLG_FILTERSPEC { pszName: PCWSTR(name.as_ptr()), pszSpec: w!("*.png;*.ico;*.jpg;*.jpeg;*.webp;*.bmp;*.jxl;*.gif") }]).ok()?;
+        let picture = HSTRING::from(tr("Picture and animated image"));
+        let all = HSTRING::from(tr("All files"));
+        d.SetFileTypes(&[
+            COMDLG_FILTERSPEC { pszName: PCWSTR(picture.as_ptr()), pszSpec: w!("*.png;*.ico;*.jpg;*.jpeg;*.webp;*.bmp;*.jxl;*.gif;*.apng") },
+            COMDLG_FILTERSPEC { pszName: PCWSTR(all.as_ptr()), pszSpec: w!("*.*") },
+        ]).ok()?;
         d.Show(None).ok()?;
         d.GetResult().ok()?.GetDisplayName(SIGDN_FILESYSPATH).ok().map(smooth_platform::util::take)
     }

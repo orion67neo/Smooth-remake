@@ -53,19 +53,24 @@ pub fn current(x: i32, y: i32) -> Picture {
 
 /// The desktop at `w`×`h`, cropped the way Windows fills the screen.
 pub fn pixels(p: &Picture, w: u32, h: u32) -> Pixels {
+    pixels_focused(p, w, h, 0.5, 0.5, 1.0)
+}
+pub fn pixels_focused(p: &Picture, w: u32, h: u32, fx: f32, fy: f32, zoom: f32) -> Pixels {
     let plain = |r: u8, g: u8, b: u8| Pixels { w, h, bgra: [b, g, r, 255].repeat((w * h) as usize) };
     match p {
         Picture::Colour(r, g, b) => plain(*r, *g, *b),
         Picture::File(f) => match image::load(f, w.max(h) * 2) {
-            Ok(i) => crop(&i, w, h),
+            Ok(i) => crop(&i, w, h, fx, fy, zoom),
             Err(_) => plain(20, 22, 30),
         },
     }
 }
-fn crop(i: &Pixels, w: u32, h: u32) -> Pixels {
-    let k = (w as f32 / i.w as f32).max(h as f32 / i.h as f32);
+fn crop(i: &Pixels, w: u32, h: u32, fx: f32, fy: f32, zoom: f32) -> Pixels {
+    let k = (w as f32 / i.w as f32).max(h as f32 / i.h as f32) * zoom.max(1.0);
     let (sw, sh) = ((w as f32 / k) as u32, (h as f32 / k) as u32);
-    let (x, y) = ((i.w - sw.min(i.w)) / 2, (i.h - sh.min(i.h)) / 2);
+    let max_x = i.w.saturating_sub(sw.min(i.w));
+    let max_y = i.h.saturating_sub(sh.min(i.h));
+    let (x, y) = ((max_x as f32 * fx.clamp(0.0, 1.0)) as u32, (max_y as f32 * fy.clamp(0.0, 1.0)) as u32);
     let mut out = Vec::with_capacity((w * h * 4) as usize);
     for r in 0..h {
         let sy = (y + (r as f32 / k) as u32).min(i.h - 1);

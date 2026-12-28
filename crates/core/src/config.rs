@@ -171,6 +171,12 @@ pub struct Look {
     pub glass: Glass,
     /// Optional image file used as the glass backdrop instead of the Windows wallpaper.
     pub image: String,
+    /// Horizontal focus of the selected image, from left (0) to right (1).
+    pub image_x: f32,
+    /// Vertical focus of the selected image, from top (0) to bottom (1).
+    pub image_y: f32,
+    /// Zoom/crop factor for the selected image.
+    pub image_zoom: f32,
     /// 0.3 (clear) – 0.95 (nearly solid).
     pub tint: f32,
     /// `#rrggbb`; empty follows the wallpaper.
@@ -328,6 +334,9 @@ impl Default for Look {
             theme: Theme::Auto,
             glass: Glass::Live,
             image: String::new(),
+            image_x: 0.5,
+            image_y: 0.5,
+            image_zoom: 1.0,
             tint: 0.62,
             accent: String::new(),
             font: String::new(),

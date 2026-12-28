@@ -1232,7 +1232,7 @@ impl App {
     pub fn wallpaper(&self) {
         let v = if self.wallpaper_glass() { self.screens.iter().map(|s| (s.m.id, s.m.x, s.m.y, s.m.w, s.m.h)).collect() } else { vec![] };
         let main = self.screens.first().map_or((0, 0), |s| (s.m.x + s.m.w / 2, s.m.y + s.m.h / 2));
-        jobs::wallpaper(&self.link, main, v, self.st.cfg.look.image.clone());
+        jobs::wallpaper(&self.link, main, v, self.st.cfg.look.image.clone(), (self.st.cfg.look.image_x, self.st.cfg.look.image_y, self.st.cfg.look.image_zoom));
     }
 
     fn monitors(&self) -> Vec<util::Monitor> {

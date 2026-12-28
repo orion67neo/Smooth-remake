@@ -550,6 +550,9 @@ impl App {
                 }
             }
             Slide::Tint => self.set(|c| c.look.tint = 0.3 + 0.65 * v),
+            Slide::ImageX => self.set(|c| c.look.image_x = v.clamp(0.0, 1.0)),
+            Slide::ImageY => self.set(|c| c.look.image_y = v.clamp(0.0, 1.0)),
+            Slide::ImageZoom => self.set(|c| c.look.image_zoom = 1.0 + 2.0 * v.clamp(0.0, 1.0)),
             Slide::IconSize => self.set(|c| c.bar.icon_size = (Bar::ICON_SIZE_MIN + (Bar::ICON_SIZE_MAX - Bar::ICON_SIZE_MIN) * v).round()),
         }
     }

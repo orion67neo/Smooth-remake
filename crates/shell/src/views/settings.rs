@@ -224,7 +224,19 @@ fn rows(l: &mut List, p: Page) {
             );
             l.button(tr("Image background"), if cfg.look.image.is_empty() { tr("Uses the Windows desktop wallpaper") } else { &cfg.look.image }, tr("Choose…"), Act::WallpaperImage);
             if !cfg.look.image.is_empty() {
-                l.button(tr("Selected image"), "", tr("Use Windows wallpaper"), Act::Set(Rc::new(|c: &mut Config| c.look.image.clear())));
+                l.note(tr("The image is cropped to fill the screen. Adjust the focus below to choose which area remains visible."));
+                if let Some(q) = l.row(tr("Horizontal focus"), tr("Left to right"), 220.0) {
+                    let r = rect(q.right() - 220.0, q.cy() - 15.0, 220.0, 30.0);
+                    l.ui.slider(r, cfg.look.image_x, None, tr("Horizontal focus"), Slide::ImageX);
+                }
+                if let Some(q) = l.row(tr("Vertical focus"), tr("Top to bottom"), 220.0) {
+                    let r = rect(q.right() - 220.0, q.cy() - 15.0, 220.0, 30.0);
+                    l.ui.slider(r, cfg.look.image_y, None, tr("Vertical focus"), Slide::ImageY);
+                }
+                if let Some(q) = l.row(tr("Image zoom"), tr("Zoom in to exclude more edges"), 220.0) {
+                    let r = rect(q.right() - 220.0, q.cy() - 15.0, 220.0, 30.0);
+                    l.ui.slider(r, (cfg.look.image_zoom - 1.0) / 2.0, None, tr("Image zoom"), Slide::ImageZoom);
+                }
             }
             if let Some(q) = l.row(tr("Tint"), tr("How strongly the glass is coloured"), 230.0) {
                 let r = rect(q.right() - 220.0, q.cy() - 15.0, 220.0, 30.0);
