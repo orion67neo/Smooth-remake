@@ -128,5 +128,5 @@ fn focus_reaches_edges_without_empty_pixels() {
     assert_eq!(crop_pixels(&p, 2, 2, 0., 0., 1.).bgra[0], 0);
     assert_eq!(crop_pixels(&p, 2, 2, 1., 0., 1.).bgra[0], 2);
     let corner = crop_pixels(&p, 3, 3, 1., 1., 2.);
-    assert!(corner.bgra.chunks_exact(4).all(|px| px == [7, 0, 0, 255]));
+    assert!(corner.bgra.as_chunks::<4>().0.iter().all(|px| *px == [7, 0, 0, 255]));
 }

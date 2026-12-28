@@ -141,7 +141,7 @@ pub fn load_frames(path: &str, max: u32, current: impl Fn() -> bool) -> Option<V
         let rows = |y: usize| ((frame.top as usize + y) * w as usize + frame.left as usize) * 4;
         for (y, row) in frame.buffer.chunks_exact(width).enumerate() {
             let at = rows(y);
-            for (src, dst) in row.chunks_exact(4).zip(canvas.bgra[at..at + width].chunks_exact_mut(4)) {
+            for (src, dst) in row.as_chunks::<4>().0.iter().zip(canvas.bgra[at..at + width].as_chunks_mut::<4>().0.iter_mut()) {
                 if src[3] != 0 {
                     dst.copy_from_slice(&[src[2], src[1], src[0], 255]);
                 }
