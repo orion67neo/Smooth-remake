@@ -1159,6 +1159,10 @@ impl App {
                 }
                 self.dirty |= topic::WALL;
             }
+            Msg::WallpaperFrame(frame) => {
+                st.wallpaper = Some(Bitmap::new(frame.w, frame.h, frame.bgra));
+                self.dirty |= topic::WALL;
+            }
             Msg::Wallpapers(v) => {
                 st.wallpapers = v;
                 self.dirty |= topic::WALL;

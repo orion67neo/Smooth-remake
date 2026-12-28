@@ -65,6 +65,7 @@ pub enum Msg {
     Agents(Option<Vec<Agent>>),
     /// A small picture of the desktop, its colour, and blurred ones for glass, by screen.
     Wallpaper(Pixels, Option<Color>, Vec<(isize, Pixels)>),
+    WallpaperFrame(Pixels),
     Wallpapers(Vec<String>),
     WallpaperPicked(Option<String>),
     ChosenIcon(String, String),
@@ -511,10 +512,30 @@ fn codex(root: PathBuf, since: Option<i64>) -> Option<Plan> {
     })
 }
 
+static WALLPAPER_GENERATION: AtomicU64 = AtomicU64::new(0);
+
 /// `screens`: the ones that need a blurred picture, as id, x, y, width, height.
 pub fn wallpaper(link: &Link, main: (i32, i32), screens: Vec<(isize, i32, i32, i32, i32)>, image: String) {
+    let generation = WALLPAPER_GENERATION.fetch_add(1, SeqCst) + 1;
     let link = link.clone();
     thread("wallpaper", move || {
+        let animated = std::path::Path::new(&image).extension().is_some_and(|e| e.eq_ignore_ascii_case("gif"));
+        if animated {
+            if let Ok(frames) = os::image::load_frames(&image, 640) {
+                loop {
+                    if WALLPAPER_GENERATION.load(SeqCst) != generation {
+                        return;
+                    }
+                    for frame in &frames {
+                        if WALLPAPER_GENERATION.load(SeqCst) != generation {
+                            return;
+                        }
+                        link.send(Msg::WallpaperFrame(frame.clone()));
+                        std::thread::sleep(Duration::from_millis(100));
+                    }
+                }
+            }
+        }
         let picture = if !image.is_empty() && std::path::Path::new(&image).is_file() {
             os::wallpaper::Picture::File(image)
         } else {

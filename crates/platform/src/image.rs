@@ -116,6 +116,17 @@ pub fn load(path: &str, max: u32) -> Result<Pixels> {
         copy_out(&f, &fr.cast()?, max)
     }
 }
+pub fn load_frames(path: &str, max: u32) -> Result<Vec<Pixels>> {
+    unsafe {
+        let f = wic()?;
+        let d = f.CreateDecoderFromFilename(&HSTRING::from(path), None, GENERIC_READ, WICDecodeMetadataCacheOnDemand)?;
+        let mut frames = Vec::new();
+        for i in 0..d.GetFrameCount()?.min(240) {
+            frames.push(copy_out(&f, &d.GetFrame(i)?.cast()?, max)?);
+        }
+        if frames.is_empty() { Err(Error::from(E_FAIL)) } else { Ok(frames) }
+    }
+}
 pub fn decode(bytes: &[u8], max: u32) -> Result<Pixels> {
     unsafe {
         let f = wic()?;
