@@ -218,6 +218,8 @@ pub enum Act {
     Tray(usize),
     TrayMenu(usize),
     Wallpaper(String),
+    WallpaperImage,
+
     ScreenDay(i64),
     Url(String),
     Reveal(String),

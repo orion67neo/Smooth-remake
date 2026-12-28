@@ -344,6 +344,10 @@ impl App {
             Act::Wallpaper(p) => util::thread("set wallpaper", move || {
                 wallpaper::set(&p);
             }),
+            Act::WallpaperImage => {
+                self.close(false);
+                jobs::image_file(&self.link);
+            }
             Act::ScreenDay(d) => {
                 self.st.screen_day = d.clamp(-59, 0);
                 self.dirty |= topic::VIEW | topic::SCREEN;

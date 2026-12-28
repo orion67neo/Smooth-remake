@@ -66,6 +66,7 @@ pub enum Msg {
     /// A small picture of the desktop, its colour, and blurred ones for glass, by screen.
     Wallpaper(Pixels, Option<Color>, Vec<(isize, Pixels)>),
     Wallpapers(Vec<String>),
+    WallpaperPicked(Option<String>),
     ChosenIcon(String, String),
     /// Colour under the pointer while picking; `true` when it was clicked.
     Picked(Option<(Color, i32, i32, bool)>),
@@ -511,21 +512,31 @@ fn codex(root: PathBuf, since: Option<i64>) -> Option<Plan> {
 }
 
 /// `screens`: the ones that need a blurred picture, as id, x, y, width, height.
-pub fn wallpaper(link: &Link, main: (i32, i32), screens: Vec<(isize, i32, i32, i32, i32)>) {
+pub fn wallpaper(link: &Link, main: (i32, i32), screens: Vec<(isize, i32, i32, i32, i32)>, image: String) {
     let link = link.clone();
     thread("wallpaper", move || {
-        let small = os::wallpaper::pixels(&os::wallpaper::current(main.0, main.1), 320, 180);
+        let picture = if !image.is_empty() && std::path::Path::new(&image).is_file() {
+            os::wallpaper::Picture::File(image)
+        } else {
+            os::wallpaper::current(main.0, main.1)
+        };
+        let small = os::wallpaper::pixels(&picture, 320, 180);
         let accent = smooth_core::color::accent(&small.rgba());
         let blurred = screens
             .into_iter()
-            .map(|(id, x, y, w, h)| {
-                let mut p = os::wallpaper::pixels(&os::wallpaper::current(x + w / 2, y + h / 2), (w / 8).max(1) as u32, (h / 8).max(1) as u32);
+            .map(|(id, _, _, w, h)| {
+                let mut p = os::wallpaper::pixels(&picture, (w / 8).max(1) as u32, (h / 8).max(1) as u32);
                 p.blur(9);
                 (id, p)
             })
             .collect();
         link.send(Msg::Wallpaper(small, accent, blurred));
     });
+}
+
+pub fn image_file(link: &Link) {
+    let link = link.clone();
+    thread("wallpaper image", move || link.send(Msg::WallpaperPicked(crate::pick::file())));
 }
 
 /// Let the user choose a picture for an app.

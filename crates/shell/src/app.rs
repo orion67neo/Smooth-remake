@@ -1163,6 +1163,16 @@ impl App {
                 st.wallpapers = v;
                 self.dirty |= topic::WALL;
             }
+            Msg::WallpaperPicked(Some(path)) => {
+                if os::image::load(&path, 2048).is_ok() {
+                    self.set(move |c| c.look.image = path);
+                    self.wallpaper();
+                    self.restyle();
+                } else {
+                    self.say(tr("That did not work"), "The selected file could not be decoded as an image.");
+                }
+            }
+            Msg::WallpaperPicked(None) => {}
             Msg::ChosenIcon(id, path) => self.set(move |c| {
                 c.bar.icons.insert(id.clone(), path.clone());
             }),
@@ -1218,7 +1228,7 @@ impl App {
     pub fn wallpaper(&self) {
         let v = if self.wallpaper_glass() { self.screens.iter().map(|s| (s.m.id, s.m.x, s.m.y, s.m.w, s.m.h)).collect() } else { vec![] };
         let main = self.screens.first().map_or((0, 0), |s| (s.m.x + s.m.w / 2, s.m.y + s.m.h / 2));
-        jobs::wallpaper(&self.link, main, v);
+        jobs::wallpaper(&self.link, main, v, self.st.cfg.look.image.clone());
     }
 
     fn monitors(&self) -> Vec<util::Monitor> {
@@ -2119,7 +2129,7 @@ impl App {
                 self.gfx.shared.set_family(&now.look.font);
             }
             self.look();
-            if was.look.glass != now.look.glass {
+            if was.look.glass != now.look.glass || was.look.image != now.look.image {
                 self.wallpaper();
             }
             self.after(Tick::Restyle, 25);
