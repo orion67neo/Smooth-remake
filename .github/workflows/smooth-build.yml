@@ -1,0 +1,48 @@
+name: smooth-build
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: smooth-build-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  build:
+    runs-on: windows-latest
+    steps:
+      - name: Check out source
+        uses: actions/checkout@v4
+
+      - name: Install stable Rust
+        run: rustup toolchain install stable --profile minimal --no-self-update
+
+      - name: Cache Rust dependencies
+        uses: actions/cache@v4
+        with:
+          path: |
+            ~/.cargo/registry
+            ~/.cargo/git
+            target
+          key: smooth-${{ runner.os }}-${{ hashFiles('Cargo.lock') }}
+          restore-keys: |
+            smooth-${{ runner.os }}-
+
+      - name: Build Smooth
+        run: cargo build --release --locked -p smooth-shell
+
+      - name: Verify executable
+        run: target\release\smooth.exe --version
+
+      - name: Upload executable
+        uses: actions/upload-artifact@v4
+        with:
+          name: smooth-x64
+          path: target/release/smooth.exe
+          if-no-files-found: error
+          retention-days: 14
