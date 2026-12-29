@@ -116,7 +116,8 @@ pub fn load(path: &str, max: u32) -> Result<Pixels> {
         copy_out(&f, &fr.cast()?, max)
     }
 }
-pub fn load_frames(path: &str, max: u32, current: impl Fn() -> bool) -> Option<Vec<(Pixels, u64)>> {
+/// Decode one pass lazily. Memory usage depends on canvas size, not animation length.
+pub fn gif_frames(path: &str, max: u32) -> Option<impl Iterator<Item = (Pixels, u64)>> {
     use gif::{ColorOutput, DecodeOptions, DisposalMethod};
     let mut opts = DecodeOptions::new();
     opts.set_color_output(ColorOutput::RGBA);
@@ -128,10 +129,8 @@ pub fn load_frames(path: &str, max: u32, current: impl Fn() -> bool) -> Option<V
     }
     let mut canvas = Pixels { w, h, bgra: vec![0; (w * h * 4) as usize] };
     let ratio = (max as f32 / w.max(h) as f32).min(1.0);
-    let mut frames = Vec::new();
-    let mut bytes = 0;
-    while current() {
-        let Some(frame) = decoder.read_next_frame().ok()? else { break };
+    Some(std::iter::from_fn(move || {
+        let frame = decoder.read_next_frame().ok()??;
         // GIF frames may contain only the changed rectangle. Dispose it only after taking the snapshot.
         let previous = (frame.dispose == DisposalMethod::Previous).then(|| canvas.clone());
         let width = frame.width as usize * 4;
@@ -148,12 +147,6 @@ pub fn load_frames(path: &str, max: u32, current: impl Fn() -> bool) -> Option<V
             }
         }
         let picture = canvas.shrink((w as f32 * ratio).round() as u32, (h as f32 * ratio).round() as u32);
-        bytes += picture.bgra.len();
-        if bytes > 128 * 1024 * 1024 || frames.len() >= 240 {
-            frames.truncate(1);
-            break;
-        }
-        frames.push((picture, if frame.delay < 2 { 100 } else { u64::from(frame.delay) * 10 }));
         if let Some(saved) = previous {
             canvas = saved;
         } else if frame.dispose == DisposalMethod::Background {
@@ -162,8 +155,8 @@ pub fn load_frames(path: &str, max: u32, current: impl Fn() -> bool) -> Option<V
                 canvas.bgra[at..at + width].fill(0);
             }
         }
-    }
-    (!frames.is_empty()).then_some(frames)
+        Some((picture, if frame.delay < 2 { 100 } else { u64::from(frame.delay) * 10 }))
+    }))
 }
 pub fn decode(bytes: &[u8], max: u32) -> Result<Pixels> {
     unsafe {
@@ -313,10 +306,26 @@ fn gif_composes_partial_frames() {
             enc.write_frame(&Frame { left, width: pixels.len() as u16, height: 1, buffer: pixels.into(), dispose, delay: 6, ..Default::default() }).unwrap();
         }
     }
-    let frames = load_frames(path.to_str().unwrap(), 640, || true).unwrap();
+    let frames: Vec<_> = gif_frames(path.to_str().unwrap(), 640).unwrap().collect();
     std::fs::remove_file(path).unwrap();
     assert_eq!(frames[1].1, 60);
     assert_eq!(frames[1].0.bgra, [0, 0, 255, 255, 0, 255, 0, 255]);
     assert_eq!(frames[2].0.bgra, [0, 255, 0, 255, 0, 0, 255, 255]);
     assert_eq!(frames[3].0.bgra, [0, 0, 0, 0, 0, 255, 0, 255]);
+}
+
+#[test]
+fn long_gif_reaches_last_frame() {
+    let path = std::env::temp_dir().join(format!("smooth-long-{}.gif", std::process::id()));
+    {
+        let mut enc = gif::Encoder::new(std::fs::File::create(&path).unwrap(), 1, 1, &[255, 0, 0, 0, 255, 0]).unwrap();
+        for n in 0..=241 {
+            enc.write_frame(&gif::Frame { width: 1, height: 1, buffer: vec![(n % 2) as u8].into(), delay: 3, ..Default::default() }).unwrap();
+        }
+    }
+    let mut frames = gif_frames(path.to_str().unwrap(), 640).unwrap();
+    assert_eq!(frames.nth(241).unwrap().0.bgra, [0, 255, 0, 255]);
+    assert!(frames.next().is_none());
+    drop(frames);
+    std::fs::remove_file(path).unwrap();
 }

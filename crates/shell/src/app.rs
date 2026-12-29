@@ -1162,11 +1162,13 @@ impl App {
                 }
                 self.dirty |= topic::WALL;
             }
-            Msg::WallpaperFrame(generation, frames, pending) => {
+            Msg::WallpaperFrame(generation, preview, frames, pending) => {
                 pending.store(false, std::sync::atomic::Ordering::SeqCst);
                 if !jobs::current_wallpaper(generation) || self.solid() {
                     return;
                 }
+                self.st.wallpaper = Some(Bitmap::new(preview.w, preview.h, preview.bgra));
+                self.dirty |= topic::WALL;
                 for (id, p) in frames {
                     if let Some(screen) = self.screens.iter().find(|s| s.m.id == id) {
                         let bitmap = Bitmap::new(p.w, p.h, p.bgra);
@@ -1182,10 +1184,13 @@ impl App {
             }
             Msg::WallpaperPicked(Some(path)) => {
                 if os::image::load(&path, 2048).is_ok() {
-                    if self.st.cfg.look.image == path {
+                    if self.st.cfg.look.image == path && self.st.cfg.look.glass != Glass::Solid {
                         self.wallpaper();
                     } else {
-                        self.set(move |c| c.look.image = path);
+                        self.set(move |c| {
+                            c.look.image = path;
+                            c.look.glass = Glass::Wallpaper;
+                        });
                     }
                 } else {
                     self.say(tr("That did not work"), "The selected file could not be decoded as an image.");
@@ -1228,9 +1233,9 @@ impl App {
         };
         self.st.pal = Palette::new(dark, accent, cfg.look.tint);
     }
-    /// Without transparency in Windows there is nothing to blur.
+    /// Custom images are painted locally and do not require Windows transparency.
     fn solid(&self) -> bool {
-        !self.st.look.transparency || self.st.cfg.look.glass == Glass::Solid
+        (!self.st.look.transparency && self.st.cfg.look.image.is_empty()) || self.st.cfg.look.glass == Glass::Solid
     }
     fn wallpaper_glass(&self) -> bool {
         !self.st.cfg.look.image.is_empty() || self.st.cfg.look.glass == Glass::Wallpaper || (self.st.cfg.look.glass == Glass::Live && !util::win11())

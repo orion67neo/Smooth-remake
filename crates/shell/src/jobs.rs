@@ -65,7 +65,7 @@ pub enum Msg {
     Agents(Option<Vec<Agent>>),
     /// A small picture of the desktop, its colour, and blurred ones for glass, by screen.
     Wallpaper(u64, Pixels, Option<Color>, Vec<(isize, Pixels)>),
-    WallpaperFrame(u64, Vec<(isize, Pixels)>, Arc<AtomicBool>),
+    WallpaperFrame(u64, Pixels, Vec<(isize, Pixels)>, Arc<AtomicBool>),
     Wallpapers(Vec<String>),
     WallpaperPicked(Option<String>),
     ChosenIcon(String, String),
@@ -530,12 +530,14 @@ pub fn wallpaper(link: &Link, main: (i32, i32), screens: Vec<(isize, i32, i32, i
         if !current() {
             return;
         }
-        let animated = std::path::Path::new(&image).extension().is_some_and(|e| e.eq_ignore_ascii_case("gif"));
-        let frames = if animated { os::image::load_frames(&image, 640, current) } else { None };
+        let is_gif = std::path::Path::new(&image).extension().is_some_and(|e| e.eq_ignore_ascii_case("gif"));
+        let open = || os::image::gif_frames(&image, 640);
+        let mut frames = is_gif.then(open).flatten().into_iter().flatten();
+        let first = frames.next();
         if !current() {
             return;
         }
-        let picture = if !image.is_empty() && std::path::Path::new(&image).is_file() { os::wallpaper::Picture::File(image) } else { os::wallpaper::current(main.0, main.1) };
+        let picture = if !image.is_empty() && std::path::Path::new(&image).is_file() { os::wallpaper::Picture::File(image.clone()) } else { os::wallpaper::current(main.0, main.1) };
         let crop = |frame: Option<&Pixels>, w, h| match frame {
             Some(p) => os::wallpaper::crop_pixels(p, w, h, focus.0, focus.1, focus.2),
             None => os::wallpaper::pixels_focused(&picture, w, h, focus.0, focus.1, focus.2),
@@ -545,35 +547,49 @@ pub fn wallpaper(link: &Link, main: (i32, i32), screens: Vec<(isize, i32, i32, i
                 .iter()
                 .map(|&(id, _, _, w, h)| {
                     let mut p = crop(frame, (w / 8).max(1) as u32, (h / 8).max(1) as u32);
-                    p.blur(9);
+                    p.blur(if first.is_some() { 2 } else { 9 });
                     (id, p)
                 })
                 .collect()
         };
-        let first = frames.as_ref().map(|v| &v[0].0);
-        let small = crop(first, 320, 180);
+        let initial = first.as_ref().map(|(frame, _)| frame);
+        let small = crop(initial, 320, 180);
         let accent = smooth_core::color::accent(&small.rgba());
-        link.send(Msg::Wallpaper(generation, small, accent, blur(first)));
-        let Some(frames) = frames.filter(|v| v.len() > 1 && !screens.is_empty()) else { return };
+        link.send(Msg::Wallpaper(generation, small, accent, blur(initial)));
+        let Some((_, delay)) = first else { return };
+        if screens.is_empty() {
+            return;
+        }
         let pending = Arc::new(AtomicBool::new(false));
-        // A long frame delay must not retain a cancelled animation for minutes.
-        let wait = |mut duration: Duration| {
-            while current() && !duration.is_zero() {
-                let step = duration.min(Duration::from_millis(100));
-                std::thread::sleep(step);
-                duration -= step;
+        let mut deadline = Instant::now() + Duration::from_millis(delay);
+        let mut has_multiple_frames = false;
+        while current() {
+            let next = match frames.next() {
+                Some(pair) => {
+                    has_multiple_frames = true;
+                    pair
+                }
+                None if has_multiple_frames => {
+                    frames = open().into_iter().flatten();
+                    let Some(pair) = frames.next() else { return };
+                    pair
+                }
+                None => return,
+            };
+            let (frame, delay) = next;
+            let preview = crop(Some(&frame), 320, 180);
+            let walls = blur(Some(&frame));
+            // Prepare the next frame during the current frame's display interval.
+            while current() && Instant::now() < deadline {
+                std::thread::sleep(deadline.saturating_duration_since(Instant::now()).min(Duration::from_millis(100)));
             }
-        };
-        wait(Duration::from_millis(frames[0].1));
-        for (frame, delay) in frames.iter().cycle().skip(1) {
             if !current() {
                 return;
             }
-            let start = Instant::now();
             if !pending.swap(true, SeqCst) {
-                link.send(Msg::WallpaperFrame(generation, blur(Some(frame)), pending.clone()));
+                link.send(Msg::WallpaperFrame(generation, preview, walls, pending.clone()));
             }
-            wait(Duration::from_millis(*delay).saturating_sub(start.elapsed()));
+            deadline = Instant::now() + Duration::from_millis(delay);
         }
     });
 }
