@@ -49,7 +49,7 @@ choice!(
     /// What the disk island tells: the space that is left, or how busy the drive is.
     DiskShows { Free, Activity }
 );
-choice!(Glass { Live, Wallpaper, Solid });
+choice!(Glass { Live, Wallpaper, Solid, Clear });
 choice!(Theme { Dark, Light, Auto });
 choice!(MotionStyle { Springy, Calm });
 choice!(MotionSpeed { Normal, Relaxed, Snappy });
@@ -531,6 +531,16 @@ mod tests {
         c.bar.toggle_tray_pin("app:chat:1");
         assert_eq!(c.bar.order.last(), Some(&Island::Tray));
         assert_eq!(c.bar.order.iter().filter(|i| **i == Island::Tray).count(), 1);
+    }
+    #[test]
+    fn clear_glass_preserves_wallpaper() {
+        let mut c = Config::default();
+        c.look.image = "sky.gif".into();
+        c.look.glass = Glass::Clear;
+        let saved = Config::parse(&toml::to_string_pretty(&c).unwrap());
+        assert_eq!(saved.look.glass, Glass::Clear);
+        assert_eq!(saved.look.image, "sky.gif");
+        assert_eq!(Config::default().look.glass, Glass::Live);
     }
     #[test]
     fn languages_round_trip() {

@@ -220,10 +220,10 @@ fn rows(l: &mut List, p: Page) {
             l.pick(
                 tr("Background"),
                 tr("Live blurs what is behind; wallpaper costs less"),
-                picks!(cfg.look.glass, look.glass; tr("Live") => Glass::Live, tr("Wallpaper") => Glass::Wallpaper, tr("Solid") => Glass::Solid),
+                picks!(cfg.look.glass, look.glass; tr("Live") => Glass::Live, tr("Glass") => Glass::Clear, tr("Wallpaper") => Glass::Wallpaper, tr("Solid") => Glass::Solid),
             );
             l.button(tr("Image background"), if cfg.look.image.is_empty() { tr("Uses the Windows desktop wallpaper") } else { &cfg.look.image }, tr("Choose…"), Act::WallpaperImage);
-            if !cfg.look.image.is_empty() {
+            if cfg.look.glass != Glass::Clear && !cfg.look.image.is_empty() {
                 if let Some(q) = l.row(tr("Image preview"), tr("Zoom in to adjust both axes"), 100.0) {
                     if let Some(preview) = &st.wallpaper {
                         l.ui.p.image(preview, rect(q.right() - 80.0, q.cy() - 22.5, 80.0, 45.0), 6.0, 1.0);

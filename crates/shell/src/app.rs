@@ -1184,7 +1184,7 @@ impl App {
             }
             Msg::WallpaperPicked(Some(path)) => {
                 if os::image::load(&path, 2048).is_ok() {
-                    if self.st.cfg.look.image == path && self.st.cfg.look.glass != Glass::Solid {
+                    if self.st.cfg.look.image == path && !matches!(self.st.cfg.look.glass, Glass::Solid | Glass::Clear) {
                         self.wallpaper();
                     } else {
                         self.set(move |c| {
@@ -1238,7 +1238,13 @@ impl App {
         (!self.st.look.transparency && self.st.cfg.look.image.is_empty()) || self.st.cfg.look.glass == Glass::Solid
     }
     fn wallpaper_glass(&self) -> bool {
-        !self.st.cfg.look.image.is_empty() || self.st.cfg.look.glass == Glass::Wallpaper || (self.st.cfg.look.glass == Glass::Live && !util::win11())
+        let look = &self.st.cfg.look;
+        match look.glass {
+            Glass::Clear => false,
+            Glass::Wallpaper => true,
+            Glass::Live => !look.image.is_empty() || !util::win11(),
+            Glass::Solid => !look.image.is_empty(),
+        }
     }
     pub fn restyle(&mut self) {
         let solid = self.solid();
@@ -1252,7 +1258,10 @@ impl App {
     pub fn wallpaper(&self) {
         let v = if self.wallpaper_glass() { self.screens.iter().map(|s| (s.m.id, s.m.x, s.m.y, s.m.w, s.m.h)).collect() } else { vec![] };
         let main = self.screens.first().map_or((0, 0), |s| (s.m.x + s.m.w / 2, s.m.y + s.m.h / 2));
-        jobs::wallpaper(&self.link, main, v, self.st.cfg.look.image.clone(), (self.st.cfg.look.image_x, self.st.cfg.look.image_y, self.st.cfg.look.image_zoom));
+        let look = &self.st.cfg.look;
+        // Cancel the previous GIF worker without clearing the saved image or crop.
+        let (image, focus) = if look.glass == Glass::Clear { (String::new(), (0.5, 0.5, 1.0)) } else { (look.image.clone(), (look.image_x, look.image_y, look.image_zoom)) };
+        jobs::wallpaper(&self.link, main, v, image, focus);
     }
 
     fn monitors(&self) -> Vec<util::Monitor> {
